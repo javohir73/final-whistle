@@ -2,10 +2,10 @@
 that the frontend consumes."""
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class HealthOut(BaseModel):
@@ -363,11 +363,6 @@ class UserOut(BaseModel):
     # Whether the email has been confirmed. Non-blocking (an in-app banner
     # prompts verification); defaults False so older clients ignore it harmlessly.
     email_verified: bool = False
-    # FinalWhistle Premium entitlement. Defaults False so older cached clients
-    # ignore it harmlessly. premium_status is the raw Stripe status (None when
-    # no subscription) — the frontend uses it for the past-due payment banner.
-    premium: bool = False
-    premium_status: str | None = None
 
 
 # ---- WC26 retention bridge (post-final "what's next" email capture) ----
@@ -467,8 +462,6 @@ class LeaderboardRowOut(BaseModel):
     total_points: int
     percentile: int | None = None
     updated_at: str | None = None
-    # FinalWhistle Premium supporter badge (defaults False for older clients).
-    premium: bool = False
 
 
 # ---- Match lineups (display-only; never feeds the prediction model) ----
@@ -590,28 +583,265 @@ class MarketsOut(BaseModel):
     live: LiveMarketsStateOut | None = None
 
 
-# ---- Billing (FinalWhistle Premium) ----
-class CheckoutSessionIn(BaseModel):
-    plan: Literal["monthly", "annual"]
-    competition: Literal["epl", "laliga", "bundesliga", "ucl", "wc26", "nrl"] | None = None
-    return_to: str | None = None
+# ---- UFC (public, read-only; no model fields until phase 4) ----
+class UfcRecordOut(BaseModel):
+    wins: int
+    losses: int
+    draws: int
+    no_contests: int
 
 
-class BillingUrlOut(BaseModel):
-    url: str
+class UfcFighterMiniOut(BaseModel):
+    slug: str
+    name: str
+    country: str | None
+    record: UfcRecordOut | None
 
 
-class SetupIntentOut(BaseModel):
-    # The client secret is all the browser needs to mount Payment Element, and
-    # deliberately all it gets — the intent id comes back from Stripe's own SDK.
-    client_secret: str
+class UfcMainEventOut(BaseModel):
+    fighter_a: UfcFighterMiniOut
+    fighter_b: UfcFighterMiniOut
 
 
-class SubscribeIn(BaseModel):
-    plan: Literal["monthly", "annual"]
-    setup_intent_id: str
+class UfcResultOut(BaseModel):
+    winner: Literal["a", "b"] | None
+    method: str | None
+    method_detail: str | None
+    end_round: int | None
+    end_clock: str | None
 
 
-class SubscribeOut(BaseModel):
+class UfcModelCallOut(BaseModel):
+    model_version: str
+    winner: Literal["a", "b"] | None
+    p_a: float
+    p_b: float
+    method: Literal["ko_tko", "submission", "decision"] | None
+    method_probs: dict[str, float] | None
+    reasons: list[str]
+
+
+class UfcBoutSummaryOut(BaseModel):
+    id: int
+    card_order: int | None
+    weight_class: str | None
+    scheduled_rounds: int | None
+    is_title: bool | None
+    scheduled_utc: datetime | None
     status: str
-    premium: bool
+    fighter_a: UfcFighterMiniOut
+    fighter_b: UfcFighterMiniOut
+    result: UfcResultOut | None
+    model: UfcModelCallOut | None = None
+
+
+class UfcSegmentOut(BaseModel):
+    key: str
+    label: str
+    scheduled_utc: datetime | None
+    bouts: list[UfcBoutSummaryOut]
+
+
+class UfcEventSummaryOut(BaseModel):
+    slug: str
+    name: str
+    status: str
+    first_bout_utc: datetime | None
+    last_bout_utc: datetime | None
+    venue: str | None
+    bout_count: int
+    main_event: UfcMainEventOut | None
+
+
+class UfcEventDetailOut(UfcEventSummaryOut):
+    segments: list[UfcSegmentOut]
+
+
+class UfcEventsOut(BaseModel):
+    events: list[UfcEventSummaryOut]
+
+
+class UfcEventRefOut(BaseModel):
+    slug: str
+    name: str
+    first_bout_utc: datetime | None
+
+
+class UfcSegmentRefOut(BaseModel):
+    key: str
+    label: str
+
+
+class UfcTapeSideOut(BaseModel):
+    age: int | None
+    height_in: float | None
+    reach_in: float | None
+    stance: str | None
+
+
+class UfcTapeOut(BaseModel):
+    a: UfcTapeSideOut
+    b: UfcTapeSideOut
+
+
+class UfcStatLineOut(BaseModel):
+    knockdowns: int | None
+    sig_strikes_landed: int | None
+    sig_strikes_attempted: int | None
+    total_strikes_landed: int | None
+    total_strikes_attempted: int | None
+    takedowns_landed: int | None
+    takedowns_attempted: int | None
+    submission_attempts: int | None
+    reversals: int | None
+    control_seconds: int | None
+
+
+class UfcStatsOut(BaseModel):
+    a: UfcStatLineOut
+    b: UfcStatLineOut
+
+
+class UfcJudgesOut(BaseModel):
+    a: list[int]
+    b: list[int]
+
+
+class UfcBoutDetailOut(UfcBoutSummaryOut):
+    event: UfcEventRefOut
+    segment: UfcSegmentRefOut
+    tape: UfcTapeOut
+    stats: UfcStatsOut | None
+    judges: UfcJudgesOut | None
+
+
+class UfcOpponentOut(BaseModel):
+    slug: str
+    name: str
+    country: str | None
+
+
+class UfcFighterEventOut(BaseModel):
+    slug: str
+    name: str
+    date: datetime | None
+
+
+class UfcFighterBoutOut(BaseModel):
+    id: int
+    event: UfcFighterEventOut
+    opponent: UfcOpponentOut
+    outcome: Literal["win", "loss", "draw", "no_contest"] | None
+    method: str | None
+    end_round: int | None
+    end_clock: str | None
+    weight_class: str | None
+    status: str
+    scheduled_utc: datetime | None
+
+
+class UfcFighterDetailOut(BaseModel):
+    slug: str
+    name: str
+    country: str | None
+    date_of_birth: date | None
+    age: int | None
+    height_in: float | None
+    reach_in: float | None
+    stance: str | None
+    record: UfcRecordOut | None
+    bouts: list[UfcFighterBoutOut]
+
+
+class UfcPickSubmitIn(BaseModel):
+    device_id: str
+    bout_id: int = Field(ge=1, le=2**31 - 1)  # the bout id column is a 32-bit integer
+    winner: str
+    method: str | None = None
+
+
+class UfcPickOut(BaseModel):
+    winner: Literal["a", "b"]
+    method: Literal["ko_tko", "submission", "decision"] | None
+    created_at: datetime
+    state: Literal["pending", "graded", "void"]
+    points: int | None
+    winner_correct: bool | None
+    method_correct: bool | None
+
+
+class UfcPickSubmitOut(BaseModel):
+    ok: bool
+    handle: str
+    bout_id: int
+    pick: UfcPickOut
+    model: UfcModelCallOut | None
+    disclaimer: str
+
+
+class UfcMyBoutOut(BaseModel):
+    bout_id: int
+    status: str
+    fighter_a: str
+    fighter_b: str
+    locks_at: datetime | None
+    picks_open: bool
+    pick: UfcPickOut | None
+    model: UfcModelCallOut | None
+
+
+class UfcChangedPickOut(BaseModel):
+    bout_id: int
+    fighter_a: str
+    fighter_b: str
+    pick: UfcPickOut
+    replaced_by_id: int | None
+
+
+class UfcPicksTotalsOut(BaseModel):
+    picked: int
+    graded: int
+    points: int
+    winner_method: int
+
+
+class UfcMyPicksOut(BaseModel):
+    event: UfcEventRefOut
+    handle: str | None
+    bouts: list[UfcMyBoutOut]
+    changed_picks: list[UfcChangedPickOut]
+    totals: UfcPicksTotalsOut
+    disclaimer: str
+
+
+class UfcPicksCardOut(BaseModel):
+    slug: str
+    name: str
+    first_bout_utc: datetime | None
+    picked: int
+    graded: int
+    points: int
+    winner_method: int
+
+
+class UfcPicksSummaryOut(BaseModel):
+    handle: str | None
+    cards: list[UfcPicksCardOut]
+    totals: UfcPicksTotalsOut
+
+
+class UfcLeaderboardEntryOut(BaseModel):
+    rank: int
+    handle: str
+    points: int
+    winner_method: int
+    graded: int
+    is_model: bool
+
+
+class UfcLeaderboardOut(BaseModel):
+    scope: Literal["card", "year"]
+    event: UfcEventRefOut | None
+    year: int | None
+    participant_count: int
+    entries: list[UfcLeaderboardEntryOut]

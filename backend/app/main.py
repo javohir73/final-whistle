@@ -17,12 +17,12 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 logger = logging.getLogger(__name__)
 
 from app.api import (
-    activity, auth, billing as billing_api, brackets, bridge, groups, intel, internal, knockout, leaderboard,
+    activity, auth, brackets, bridge, groups, intel, internal, knockout, leaderboard,
     league_score_predictions,
     markets, market_record, match_picks, matches, model_record, movers, nrl_intel, nrl_live, nrl_players, nrl_tips,
     premium_markets,
     nrl_user_tips, predictions, prob_history, retention, sports, teams, tournaments,
-    research,
+    research, ufc, ufc_picks,
 )
 from app.config import settings
 from app.cache import cache
@@ -49,6 +49,9 @@ if settings.sentry_dsn:
 # response keyed on one device's own state). NOT /leaderboard or /share,
 # which stay on the public 60s-cache path (no device_id in either).
 _LEAGUE_TIPS_NO_STORE_RE = re.compile(r"^/api/leagues/[^/]+/tips/(submit|mine|summary)$")
+# UFC picks: the same per-player rule. NOT /api/ufc/picks/leaderboard, which
+# stays on the public 60s-cache path.
+_UFC_PICKS_NO_STORE_RE = re.compile(r"^/api/ufc/picks/(submit|mine|summary)$")
 
 app = FastAPI(title=settings.app_name)
 
@@ -93,18 +96,6 @@ async def cache_control(request: Request, call_next):
         or path.startswith("/api/research")
         or path.startswith("/api/brackets")
         or path.startswith("/api/match-picks")
-        # Billing: per-user by construction, and /setup-intent's body is a Stripe
-        # client secret. Every route here is a POST, which a shared cache won't
-        # store uninvited — but the responses travel through Vercel's
-        # /backend-api/* rewrite, so state it rather than lean on the default.
-        or path.startswith("/api/billing")
-        # Premium markets (Task 7): entitlement-gated per-user content (401/403/200
-        # all vary by the caller's subscription). A shared cache keyed on this
-        # user-less URL could replay one caller's premium 200 to a free or
-        # anonymous caller for the TTL — the exact bypass the endpoint exists
-        # to prevent. NOT /v1/markets, which stays shared-cacheable below (its
-        # gate is a per-request API key, not per-session entitlement).
-        or (path.startswith("/api/matches/") and path.endswith("/markets"))
         # Beat-the-AI loop (Slice 2): device-keyed, per-caller like the routes
         # above -- /submit and /claim change state, /mine and /summary read
         # back one device's own tips. NOT /api/nrl/tips or /leaderboard, which
@@ -114,6 +105,7 @@ async def cache_control(request: Request, call_next):
         or path.startswith("/api/nrl/tips/mine")
         or path.startswith("/api/nrl/tips/summary")
         or _LEAGUE_TIPS_NO_STORE_RE.match(path)
+        or _UFC_PICKS_NO_STORE_RE.match(path)
     ):
         response.headers["Cache-Control"] = "no-store"
     elif path.startswith("/api/knockout/bracket") or path == "/api/matches/upcoming" or (
@@ -309,7 +301,6 @@ def provider_sample() -> dict:
 
 
 app.include_router(auth.router)
-app.include_router(billing_api.router)
 app.include_router(matches.router)
 app.include_router(predictions.router)
 app.include_router(teams.router)
@@ -331,6 +322,8 @@ app.include_router(nrl_players.router)
 app.include_router(nrl_intel.router)
 app.include_router(nrl_tips.router)
 app.include_router(nrl_user_tips.router)
+app.include_router(ufc.router)
+app.include_router(ufc_picks.router)
 app.include_router(league_score_predictions.router)
 app.include_router(movers.router)
 app.include_router(intel.router)

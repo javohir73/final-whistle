@@ -1,5 +1,5 @@
 /** AccountMenu navigation entries, scoped like the rest of the shell: "My
- *  picks" for the current competition, and "Model record" where that
+ *  picks" (NRL: "My tips") goes to the current competition's picks page, and "Model record" where that
  *  competition has a record page (NRL's ledger, /record for the World Cup;
  *  club leagues get theirs in Phase 2, so none is offered yet). */
 import { fireEvent, render, screen } from "@testing-library/react";
@@ -18,7 +18,6 @@ const user: SessionUser = {
   email: "pat@example.com",
   display_name: "Pat",
   avatar_url: null,
-  premium: false,
 };
 
 const openAt = (path: string) => {
@@ -36,7 +35,7 @@ it("links My picks to the current competition (EPL by default)", () => {
   openAt("/");
   expect(screen.getByRole("menuitem", { name: "My picks" })).toHaveAttribute(
     "href",
-    "/leaderboard?competition=epl",
+    "/play?competition=epl",
   );
 });
 
@@ -44,8 +43,13 @@ it("follows the URL's competition", () => {
   openAt("/football/bundesliga/fixtures");
   expect(screen.getByRole("menuitem", { name: "My picks" })).toHaveAttribute(
     "href",
-    "/leaderboard?competition=bundesliga",
+    "/play?competition=bundesliga",
   );
+});
+
+it("says My tips and links the tipping page for the NRL", () => {
+  openAt("/nrl/ladder");
+  expect(screen.getByRole("menuitem", { name: "My tips" })).toHaveAttribute("href", "/nrl/tips");
 });
 
 it("follows the remembered competition on unscoped routes", () => {
@@ -53,7 +57,7 @@ it("follows the remembered competition on unscoped routes", () => {
   openAt("/methodology");
   expect(screen.getByRole("menuitem", { name: "My picks" })).toHaveAttribute(
     "href",
-    "/leaderboard?competition=ucl",
+    "/play?competition=ucl",
   );
 });
 
@@ -75,16 +79,27 @@ it.each(["/football/epl", "/football/laliga", "/football/ucl"])(
 
 it("closes the menu when an entry is chosen", () => {
   openAt("/nrl");
-  fireEvent.click(screen.getByRole("menuitem", { name: "My picks" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "My tips" }));
   expect(screen.queryByRole("menu")).not.toBeInTheDocument();
 });
 
 it("keeps the account actions after the navigation entries", () => {
   openAt("/nrl");
   expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
-    "My picks",
+    "My tips",
     "Model record",
     "Sign out",
     "Delete account",
   ]);
+});
+
+// Guard against the item being added back unconditionally (it was already hidden in tests
+// before the removal, since the billing flag was never set under Jest).
+it("has no Manage subscription item, even for an old cached premium session", () => {
+  const cached = { ...user, premium: true, premium_status: "active" } as SessionUser;
+  mockPath = "/";
+  render(<AccountMenu user={cached} onLogout={jest.fn()} onDeleteAccount={jest.fn()} />);
+  fireEvent.click(screen.getByRole("button", { name: /account: pat/i }));
+  expect(screen.getByRole("menuitem", { name: "Sign out" })).toBeInTheDocument();
+  expect(screen.queryByText(/manage subscription/i)).not.toBeInTheDocument();
 });

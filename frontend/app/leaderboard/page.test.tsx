@@ -1,4 +1,4 @@
-/** /leaderboard ("My picks") opens on the visitor's current competition --
+/** /leaderboard opens on the visitor's current competition --
  *  ?competition= first, else fw_comp cookie -> geo -> EPL -- never the
  *  finished World Cup. ?competition=wc26 still reaches the bracket board. */
 import LeaderboardPage, { metadata } from "./page";
@@ -11,6 +11,10 @@ jest.mock("@/lib/api", () => ({
   getNrlTipsheetServer: jest.fn(),
 }));
 jest.mock("@/lib/competitionServer", () => ({ readServerCompetition: jest.fn() }));
+const mockRedirect = jest.fn((url: string) => {
+  throw new Error(`NEXT_REDIRECT ${url}`);
+});
+jest.mock("next/navigation", () => ({ redirect: (url: string) => mockRedirect(url) }));
 // Owned by the play-loop track; this suite only checks what the page hands it.
 jest.mock("./LeaderboardClient", () => ({ LeaderboardClient: () => null }));
 
@@ -67,9 +71,15 @@ it("takes the first of repeated ?competition= values", async () => {
   expect(element.props.competition).toBe("ucl");
 });
 
-it("is titled for the user's picks, competition-neutral, not a bracket board", () => {
-  expect(metadata.title).toBe("My picks: your record against the model — FinalWhistle");
+it("is titled as the leaderboard, competition-neutral, not a bracket board", () => {
+  expect(metadata.title).toBe("Leaderboard: everyone against the model — FinalWhistle");
   for (const text of [String(metadata.title), String(metadata.description)]) {
     expect(text).not.toMatch(/bracket|world cup|wc26|premier league|nrl/i);
   }
+});
+
+it("sends UFC (a query or an old cookie) to the UFC leaderboard", async () => {
+  await expect(render({ competition: "ufc" })).rejects.toThrow("NEXT_REDIRECT /ufc/leaderboard");
+  mockResolved.mockResolvedValue("ufc");
+  await expect(render()).rejects.toThrow("NEXT_REDIRECT /ufc/leaderboard");
 });

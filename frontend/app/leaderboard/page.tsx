@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { APP_NAME } from "@/lib/constants";
 import { getLeaderboardServer, getNrlTipsheetServer } from "@/lib/api";
 import { readServerCompetition } from "@/lib/competitionServer";
@@ -6,9 +7,9 @@ import { parseCompetition } from "@/lib/competitionPrefs";
 import { LeaderboardClient } from "./LeaderboardClient";
 
 export const metadata: Metadata = {
-  title: `My picks: your record against the model — ${APP_NAME}`,
+  title: `Leaderboard: everyone against the model — ${APP_NAME}`,
   description:
-    "Your picks, your points and where you stand against the model and other players in the competition you follow.",
+    "Season points for every player and the model in the competition you follow.",
   alternates: { canonical: "/leaderboard" },
 };
 
@@ -27,6 +28,8 @@ export default async function LeaderboardPage({ searchParams }: LeaderboardPageP
   const raw = (await searchParams)?.competition;
   const competition =
     parseCompetition(Array.isArray(raw) ? raw[0] : raw) ?? (await readServerCompetition());
+  // UFC's leaderboard lives under /ufc (a ?competition=ufc link, or an old cookie).
+  if (competition === "ufc") redirect("/ufc/leaderboard");
   const [initialRows, nrlTipsheet] = await Promise.all([
     competition === "wc26" ? getLeaderboardServer().catch(() => null) : null,
     competition === "nrl" ? getNrlTipsheetServer().catch(() => null) : null,
